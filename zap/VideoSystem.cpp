@@ -116,9 +116,6 @@ bool VideoSystem::init()
    DisplayManager::getScreenInfo()->init(mode.w, mode.h);
 
    S32 flags = SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_SHOWN;
-#ifdef __EMSCRIPTEN__
-   flags |= SDL_WINDOW_ALLOW_HIGHDPI;
-#endif
 
    // Fake fullscreen might not be needed with SDL2 - I think it does the fast switching
    // on platforms that support it
@@ -311,10 +308,10 @@ static bool emscriptenStateIsFullscreen(VideoSystem::videoSystem_st_t state)
        || state == VideoSystem::fullscreen_editor_st;
 }
 
-// Keep the backbuffer at the CSS box times devicePixelRatio and letterbox the
-// 1066x600 canvas inside it. The page CSS owns the box; we do not resize it
-// to the game canvas.
-static void applyEmscriptenCanvas(ScreenInfo *screen, VideoSystem::videoSystem_st_t state,
+// The page owns the CSS box. Give SDL and the game the canvas backing-store
+// size in pixels so window size and the GL drawable stay the same, then
+// letterbox with the same ortho the desktop unstretched path uses.
+static void fitEmscriptenCanvas(ScreenInfo *screen, VideoSystem::videoSystem_st_t state,
       VideoSystem::StateReason reason, DisplayMode &displayMode)
 {
    if(emscriptenFullscreenReason(reason))
@@ -327,8 +324,15 @@ static void applyEmscriptenCanvas(ScreenInfo *screen, VideoSystem::videoSystem_s
    double cssH = 0;
    emscripten_get_element_css_size("#canvas", &cssW, &cssH);
 
-   S32 width = (S32)floor(cssW + 0.5);
-   S32 height = (S32)floor(cssH + 0.5);
+   // CSS pixels are layout units. The pixels the canvas actually covers are
+   // CSS size times devicePixelRatio. Without SDL_WINDOW_ALLOW_HIGHDPI, SDL
+   // treats those as the same number, so we set both to the device-pixel size.
+   F32 pixelRatio = (F32)emscripten_get_device_pixel_ratio();
+   if(pixelRatio < 1.0f)
+      pixelRatio = 1.0f;
+
+   S32 width = (S32)floor(cssW * pixelRatio + 0.5);
+   S32 height = (S32)floor(cssH * pixelRatio + 0.5);
    if(width < 1 || height < 1)
    {
       SDL_GetWindowSize(screen->sdlWindow, &width, &height);
@@ -338,18 +342,16 @@ static void applyEmscriptenCanvas(ScreenInfo *screen, VideoSystem::videoSystem_s
          height = 1;
    }
 
-   // external_size: this updates the bitmap (CSS * pixel ratio) and the
-   // window size SDL reports, and leaves the CSS box alone.
    S32 curW = 0;
    S32 curH = 0;
    SDL_GetWindowSize(screen->sdlWindow, &curW, &curH);
    if(curW != width || curH != height)
       SDL_SetWindowSize(screen->sdlWindow, width, height);
 
+   // The canvas is the screen. Letterbox margins are computed from this size.
    screen->init(width, height);
    screen->setWindowSize(width, height);
 
-   // Same ortho and scissor the desktop unstretched fullscreen path uses.
    screen->setOrtho(
          -1 * screen->getHorizDrawMargin(),
          screen->getGameCanvasWidth() + screen->getHorizDrawMargin(),
@@ -371,8 +373,8 @@ static void applyEmscriptenCanvas(ScreenInfo *screen, VideoSystem::videoSystem_s
    logprintf("Web canvas %dx%d margins %d,%d", width, height,
          screen->getHorizPhysicalMargin(), screen->getVertPhysicalMargin());
 
-   // The canvas CSS box can change without a window resize (scrollbar, fullscreen).
-   // SDL only listens for the window event, so forward those here.
+   // SDL listens for window resizes. The canvas CSS box can also change on its
+   // own, for example when the page Fullscreen button calls requestFullscreen.
    EM_ASM({
       if (Module['bfCanvasWatch'])
          return;
@@ -550,7 +552,7 @@ void VideoSystem::updateDisplayState(GameSettings *settings, StateReason reason)
    // Perform state actions
    // Now that we're in the state we want, alter the video params accordingly
 #ifdef __EMSCRIPTEN__
-   applyEmscriptenCanvas(screen, currentState, reason, displayMode);
+   fitEmscriptenCanvas(screen, currentState, reason, displayMode);
 #else
    switch(currentState)
    {
@@ -747,11 +749,7 @@ void VideoSystem::redrawViewport(GameSettings *settings)
    r.setClearColor( 0, 0, 0, 0 );
 
    // TODO High-DPI mode may change various OpenGL parameters below (and also
-#ifdef __EMSCRIPTEN__
-   r.setViewport(0, 0, drawWidth, drawHeight);
-#else
    r.setViewport(0, 0, windowWidth, windowHeight);
-#endif
 
    r.setMatrixMode(MatrixType::Projection);
    r.loadIdentity();
@@ -771,7 +769,6 @@ void VideoSystem::redrawViewport(GameSettings *settings)
    // causing some lines to wrap around the screen, or by writing other
    // parts of RAM that can crash Bitfighter, graphics driver, or the entire computer.
    // This is probably a bug in the Linux Intel graphics driver.
-   // Scissor is in window pixels. GLRenderer scales it on Emscripten.
    ScissorData scissor = DisplayManager::getScreenInfo()->getScissor();
    r.setScissor(scissor.x, scissor.y, scissor.width, scissor.height);
 

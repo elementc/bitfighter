@@ -16,10 +16,6 @@
 #include <vector>
 #include <cmath>
 
-#ifdef __EMSCRIPTEN__
-#  include <emscripten.h>
-#endif
-
 namespace Zap
 {
 
@@ -113,14 +109,6 @@ struct StrokePoint
 static bool isLineRenderType(RenderType type)
 {
    return type == RenderType::Lines || type == RenderType::LineStrip || type == RenderType::LineLoop;
-}
-
-static F32 strokePixelRatio()
-{
-   F32 scale = (F32)emscripten_get_device_pixel_ratio();
-   if(scale < 1.0f)
-      scale = 1.0f;
-   return scale;
 }
 
 // Match the static/dynamic shaders: they force clip w to 1 and ignore z.
@@ -345,20 +333,17 @@ bool GL2Renderer::renderExpandedLines(const F32 verts[], const F32 colors[], U32
    if(vpSize.x < 1.0f || vpSize.y < 1.0f)
       return false;
 
-   F32 dpr = strokePixelRatio();
-   // Desktop strokes are in window pixels. The web drawable is CSS * DPR, so
-   // scale the requested width to keep a 2px stroke two CSS pixels wide.
-   // Letterbox scaling does not change this, matching desktop glLineWidth.
-   F32 widthPx = mLineWidth * dpr;
+   // Window pixels and drawable pixels are the same size, as on desktop.
+   F32 widthPx = mLineWidth;
    if(widthPx < 0.5f)
       widthPx = 0.5f;
    // A 2px quad plus an outer fringe rasterizes heavier than desktop
    // GL_LINE_SMOOTH, whose coverage stays near the nominal width. Keep the
    // opaque core inside that width and fade across the last half pixel.
-   F32 fringe = mLineSmoothing ? 0.65f * dpr : 0.0f;
+   F32 fringe = mLineSmoothing ? 0.65f : 0.0f;
    F32 halfWidth = widthPx * 0.5f;
    if(mLineSmoothing && halfWidth > fringe)
-      halfWidth -= 0.35f * dpr;
+      halfWidth -= 0.35f;
 
    U32 vertStride = sizeof(F32) * vertDimension;
    if(stride > vertStride)
