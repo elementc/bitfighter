@@ -29,6 +29,8 @@ namespace Zap
 
 GLRenderer::GLRenderer()
  : mUsingAndStencilTest(0)
+ , mLineWidth(1.0f)
+ , mLineSmoothing(false)
 {
 #ifndef BF_USE_LEGACY_GL
 #  ifdef BF_USE_GLES
@@ -155,11 +157,13 @@ void GLRenderer::setClearColor(F32 r, F32 g, F32 b, F32 alpha)
 
 void GLRenderer::setLineWidth(F32 width)
 {
+   mLineWidth = width;
    glLineWidth(width);
 }
 
 void GLRenderer::enableAntialiasing()
 {
+   mLineSmoothing = true;
 #ifndef BF_USE_GLES
    glEnable(GL_LINE_SMOOTH);
 #endif
@@ -168,6 +172,7 @@ void GLRenderer::enableAntialiasing()
 
 void GLRenderer::disableAntialiasing()
 {
+   mLineSmoothing = false;
 #ifndef BF_USE_GLES
    glDisable(GL_LINE_SMOOTH);
 #endif

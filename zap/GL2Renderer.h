@@ -51,6 +51,12 @@ private:
    void renderGenericVertexArray(DataType dataType, const T verts[], U32 vertCount, RenderType type,
       U32 start, U32 stride, U32 vertDimension);
 
+#ifdef __EMSCRIPTEN__
+   // WebGL clamps glLineWidth to 1. Expand strokes into screen-space triangles.
+   bool renderExpandedLines(const F32 verts[], const F32 colors[], U32 vertCount, RenderType type,
+      U32 start, U32 stride, U32 vertDimension, bool solidColor);
+#endif
+
 public:
    ~GL2Renderer() override;
    static void create();

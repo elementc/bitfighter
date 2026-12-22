@@ -17,6 +17,9 @@ private:
    bool mUsingAndStencilTest;
 
 protected:
+   F32 mLineWidth;
+   bool mLineSmoothing;
+
    GLRenderer();
    U32 getGLRenderType(RenderType type) const;
    U32 getGLTextureFormat(TextureFormat format) const;
